@@ -86,8 +86,9 @@ async def generate_images(prompt: str, output_dir: Path, no_hd: bool):
     client = GeminiClient(
         secure_1psid=psid,
         secure_1psidts=psidts or "",
-        cookies=extra or None,
     )
+    if extra:
+        client.cookies = extra
     
     try:
         # Initialize

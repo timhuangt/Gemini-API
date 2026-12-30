@@ -1,22 +1,23 @@
 #!/usr/bin/env python3
 """
 FastAPI Server for Gemini Image Generation Plugin/Extension.
-Provides REST endpoints and mounts the generated images directory as static files.
+Provides REST endpoints that return generated images as Base64 Data URIs.
 Includes CORS support to allow seamless integrations from browsers or external extensions.
 """
 
+import base64
+import json
+import mimetypes
 import os
 import sys
-import json
-import asyncio
-from pathlib import Path
-from datetime import datetime, timezone
+import tempfile
+import threading
 from contextlib import asynccontextmanager
+from datetime import datetime, timezone
+from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.staticfiles import StaticFiles
-from fastapi.requests import Request
 from pydantic import BaseModel, Field
 
 # Add the src folder to path so we can import gemini_webapi
@@ -36,16 +37,21 @@ COOKIES_FILE = Path(COOKIES_FILE_PATH).resolve()
 class GlobalState:
     client: GeminiClient | None = None
     original_cookies: dict = {}
+    cookies_updated_at: str | None = None
+    cookies_lock: threading.Lock = threading.Lock()
 
 state = GlobalState()
 
 def load_cookies() -> dict:
     if not COOKIES_FILE.exists():
-        logger.error("cookies.json not found in project root.")
+        logger.error(f"Cookies file not found at {COOKIES_FILE}.")
         return {}
     try:
         data = json.loads(COOKIES_FILE.read_text(encoding="utf-8"))
         if "cookies" in data and isinstance(data["cookies"], dict):
+            updated_at = data.get("updated_at")
+            if isinstance(updated_at, str) and updated_at:
+                state.cookies_updated_at = updated_at
             return data["cookies"]
         elif isinstance(data, dict):
             return data
@@ -56,31 +62,56 @@ def load_cookies() -> dict:
 def save_cookies_state():
     if not state.client:
         return
-    merged = dict(state.original_cookies)
-    try:
-        for cookie in state.client.cookies.jar:
-            name = getattr(cookie, "name", None)
-            value = getattr(cookie, "value", None)
-            if isinstance(name, str) and isinstance(value, str) and value:
-                merged[name] = value
-    except Exception as e:
-        logger.error(f"Failed to extract cookies from client for saving: {e}")
-        return
+    with state.cookies_lock:
+        if not state.client:
+            return
+        merged = dict(state.original_cookies)
+        try:
+            for cookie in state.client.cookies.jar:
+                name = getattr(cookie, "name", None)
+                value = getattr(cookie, "value", None)
+                if isinstance(name, str) and isinstance(value, str) and value:
+                    merged[name] = value
+        except Exception as e:
+            logger.error(f"Failed to extract cookies from client for saving: {e}")
+            return
 
-    if merged == state.original_cookies:
-        return
+        if merged == state.original_cookies:
+            return
 
-    payload = {
-        "updated_at": datetime.now(tz=timezone.utc).isoformat().replace("+00:00", "Z"),
-        "cookies": dict(sorted(merged.items())),
-    }
-    
-    try:
-        COOKIES_FILE.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
-        state.original_cookies = merged
-        logger.info("Automatically updated and saved refreshed cookies to cookies.json")
-    except Exception as e:
-        logger.error(f"Failed to write updated cookies to disk: {e}")
+        updated_at = datetime.now(tz=timezone.utc).isoformat().replace("+00:00", "Z")
+        payload = {
+            "updated_at": updated_at,
+            "cookies": dict(sorted(merged.items())),
+        }
+
+        tmp_path: str | None = None
+        try:
+            COOKIES_FILE.parent.mkdir(parents=True, exist_ok=True)
+            with tempfile.NamedTemporaryFile(
+                mode="w",
+                encoding="utf-8",
+                dir=str(COOKIES_FILE.parent),
+                prefix=".cookies_",
+                suffix=".tmp",
+                delete=False,
+            ) as tmp_file:
+                tmp_path = tmp_file.name
+                json.dump(payload, tmp_file, ensure_ascii=False, indent=2)
+                tmp_file.flush()
+                os.fsync(tmp_file.fileno())
+            os.replace(tmp_path, COOKIES_FILE)
+            tmp_path = None
+            state.original_cookies = merged
+            state.cookies_updated_at = updated_at
+            logger.info("Automatically updated and saved refreshed cookies to cookies.json")
+        except Exception as e:
+            logger.error(f"Failed to write updated cookies to disk: {e}")
+            if tmp_path and os.path.exists(tmp_path):
+                try:
+                    os.unlink(tmp_path)
+                except OSError:
+                    pass
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -92,6 +123,7 @@ async def lifespan(app: FastAPI):
     
     if not psid:
         logger.critical("Cannot initialize GeminiClient: __Secure-1PSID is missing in cookies.json.")
+        state.client = None
         # We don't crash, but endpoints will report degraded state
     else:
         extra = {k: v for k, v in cookies.items() if k not in {"__Secure-1PSID", "__Secure-1PSIDTS"}}
@@ -100,18 +132,22 @@ async def lifespan(app: FastAPI):
         if gemini_proxy:
             logger.info(f"Using proxy configuration from env: {gemini_proxy}")
             
-        state.client = GeminiClient(
+        client = GeminiClient(
             secure_1psid=psid,
             secure_1psidts=psidts or "",
-            cookies=extra or None,
             proxy=gemini_proxy or None,
         )
+        if extra:
+            client.cookies = extra
+
         try:
             logger.info("Initializing connection with Google Gemini...")
             # auto_refresh=True keeps __Secure-1PSIDTS rotated in the background
-            await state.client.init(timeout=45, auto_close=False, auto_refresh=True)
+            await client.init(timeout=45, auto_close=False, auto_refresh=True)
+            state.client = client
             logger.success("Gemini client successfully initialized and authenticated.")
         except Exception as e:
+            state.client = None
             logger.error(f"Failed to authenticate/initialize Gemini Client: {e}")
 
     yield
@@ -132,13 +168,18 @@ app = FastAPI(
 )
 
 # ---------------------------------------------------------------------------
-# Middlewares & Static Files Mount
+# Middlewares
 # ---------------------------------------------------------------------------
-# Add CORS Middleware to support web-extension (chrome extension) cross-origin calls
+# Configure CORS via CORS_ORIGINS env var (comma-separated).
+# Only enable allow_credentials when explicit origins are configured.
+_raw_cors_origins = os.getenv("CORS_ORIGINS", "*").strip()
+_cors_origins = [o.strip() for o in _raw_cors_origins.split(",") if o.strip()] or ["*"]
+_allow_credentials = "*" not in _cors_origins
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],  # Restrict this to specific origins if deployed to production
-    allow_credentials=True,
+    allow_origins=_cors_origins,
+    allow_credentials=_allow_credentials,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -178,13 +219,13 @@ async def get_status():
     return {
         "status": "healthy",
         "account_status": str(state.client.account_status),
-        "cookies_updated_at": getattr(state.client, "cookies_updated_at", "N/A"),
+        "cookies_updated_at": state.cookies_updated_at or "N/A",
     }
 
 @app.post("/api/generate", response_model=GenerateResponse, tags=["Generation"])
-async def api_generate_image(request: GenerateRequest, http_req: Request):
+async def api_generate_image(request: GenerateRequest):
     """
-    Send prompt to Gemini, generate images, save them locally, and return accessibility URLs.
+    Send prompt to Gemini, generate images, and return Base64 Data URIs.
     """
     if not state.client:
         raise HTTPException(
@@ -198,17 +239,24 @@ async def api_generate_image(request: GenerateRequest, http_req: Request):
     logger.info(f"Received generation request. Prompt: '{request.prompt}'")
     
     try:
-        # Ensure the prompt starts with a request for an image to guarantee Gemini is driven to image mode
+        # Ensure the prompt starts with a request for image generation
         user_prompt = request.prompt.strip()
         lower_prompt = user_prompt.lower()
-        image_prefixes = ("show me a photo of", "show me a picture of", "generate an image of", "generate a photo of", "create an image of")
+        image_prefixes = (
+            "generate an image of",
+            "generate a photo of",
+            "create an image of",
+            "draw ",
+            "show me a photo of",
+            "show me a picture of",
+        )
         if not any(lower_prompt.startswith(p) for p in image_prefixes):
-            user_prompt = f"show me a photo of {user_prompt}"
+            user_prompt = f"Generate an image of {user_prompt}"
             
         # Internally optimize prompt to enforce a minimal text response and focus 100% on image output
         optimized_prompt = (
             f"{user_prompt}\n\n"
-            "[System Instruction: You are an image generator. Focus purely on generating or searching the requested image. "
+            "[System Instruction: You are an image generator. Focus purely on generating the requested image. "
             "Keep any accompanying text response extremely short, concise, and under 1 sentence.]"
         )
         
@@ -218,10 +266,6 @@ async def api_generate_image(request: GenerateRequest, http_req: Request):
         # Parse output images
         result_images = []
         if response.images:
-            import tempfile
-            import base64
-            import mimetypes
-            
             for idx, image in enumerate(response.images):
                 # Unique name generation
                 timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -283,11 +327,11 @@ async def api_generate_image(request: GenerateRequest, http_req: Request):
             images=result_images
         )
 
-    except Exception as e:
-        logger.error(f"Error during generation endpoint execution: {e}")
+    except Exception:
+        logger.exception("Error during generation endpoint execution")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"An error occurred during image generation: {str(e)}"
+            detail="An internal error occurred during image generation."
         )
 
 if __name__ == "__main__":

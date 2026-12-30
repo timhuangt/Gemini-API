@@ -87,8 +87,9 @@ async def main():
     client = GeminiClient(
         secure_1psid=psid,
         secure_1psidts=psidts or "",
-        cookies=extra or None,
     )
+    if extra:
+        client.cookies = extra
     
     try:
         # 3. Initialize connection (auto_refresh=True enables background rotation of __Secure-1PSIDTS)
@@ -111,8 +112,9 @@ async def main():
         print(f"An error occurred: {e}")
         
     finally:
-        # 5. Persist the updated cookies back to the JSON file
+        # 5. Persist the updated cookies back to the JSON file and close client
         save_cookies(client.cookies, cookies)
+        await client.close()
 
 if __name__ == "__main__":
     asyncio.run(main())

@@ -207,7 +207,9 @@ temp/
 # Cookies and credentials
 cookies.json
 *.cookies
+config/
 
 # Test outputs
 output/
 output.txt
+output_*.txt

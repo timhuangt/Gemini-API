@@ -9,5 +9,9 @@ __pycache__
 .pytest_cache
 output
 output.txt
+output_*.txt
+cookies.json
+config
+tests
 scratch
 *.log

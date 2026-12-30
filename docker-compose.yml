@@ -1,5 +1,3 @@
-version: '3.8'
-
 services:
   gemini-api:
     build:
@@ -9,11 +7,13 @@ services:
     ports:
       - "8000:8000"
     volumes:
-      # Mount cookies.json from the host to persist cookie auto-rotation updates
-      - ./cookies.json:/app/config/cookies.json
+      # Mount a config directory (place cookies.json inside ./config/) to persist cookie auto-rotation safely
+      - ./config:/app/config
     environment:
       # Optional: proxy configuration if your environment requires one
       - GEMINI_PROXY=${GEMINI_PROXY:-}
+      # Optional: comma-separated allowed CORS origins (default: "*")
+      - CORS_ORIGINS=${CORS_ORIGINS:-*}
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8000/api/status"]

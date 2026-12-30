@@ -59,8 +59,10 @@ def test_api():
                 print(f"  - Alt/Desc: {img.get('alt', 'N/A')}")
                 print(f"  - Base64 Data URI Prefix: {prefix}...")
                 print(f"  - Base64 Data Length: {len(b64_data)} characters")
-                with open("output.txt", "w") as file:
+                out_file = f"output_{idx + 1}.txt"
+                with open(out_file, "w", encoding="utf-8") as file:
                     file.write(b64_data)
+                print(f"  - Saved Base64 to: {out_file}")
                 
     except urllib.error.HTTPError as e:
         print(f"HTTP Error {e.code}: {e.read().decode('utf-8')}")

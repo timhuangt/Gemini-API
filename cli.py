@@ -171,11 +171,12 @@ def _build_client(args):
     client = GeminiClient(
         secure_1psid=psid,
         secure_1psidts=psidts or "",
-        cookies=extra or None,
         proxy=args.proxy,
         account_index=args.account_index,
         verify=not args.skip_verify,
     )
+    if extra:
+        client.cookies = extra
     return client, json_cookies
 
 
