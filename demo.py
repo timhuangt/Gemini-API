@@ -79,17 +79,12 @@ async def main():
         print("Error: __Secure-1PSID not found in cookies.json.")
         sys.exit(1)
         
-    # Extra cookies (like AEC, COMPASS, NID, etc.)
-    extra = {k: v for k, v in cookies.items() if k not in {"__Secure-1PSID", "__Secure-1PSIDTS"}}
-
     print("Initializing Gemini Client...")
-    # 2. Build the client
+    # 2. Build the client (load only essential auth cookies to avoid HTTP 401 during rotation)
     client = GeminiClient(
         secure_1psid=psid,
         secure_1psidts=psidts or "",
     )
-    if extra:
-        client.cookies = extra
     
     try:
         # 3. Initialize connection (auto_refresh=True enables background rotation of __Secure-1PSIDTS)

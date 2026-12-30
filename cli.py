@@ -162,12 +162,7 @@ def _build_client(args):
     if not psidts:
         logger.warning("__Secure-1PSIDTS not found.")
 
-    extra = {
-        k: v
-        for k, v in json_cookies.items()
-        if k not in {"__Secure-1PSID", "__Secure-1PSIDTS"}
-    }
-
+    # Load only __Secure-1PSID and __Secure-1PSIDTS to avoid HTTP 401 during cookie rotation
     client = GeminiClient(
         secure_1psid=psid,
         secure_1psidts=psidts or "",
@@ -175,8 +170,6 @@ def _build_client(args):
         account_index=args.account_index,
         verify=not args.skip_verify,
     )
-    if extra:
-        client.cookies = extra
     return client, json_cookies
 
 

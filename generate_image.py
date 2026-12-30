@@ -80,15 +80,12 @@ async def generate_images(prompt: str, output_dir: Path, no_hd: bool):
         print("Error: __Secure-1PSID not found in cookies.json.")
         sys.exit(1)
         
-    extra = {k: v for k, v in cookies.items() if k not in {"__Secure-1PSID", "__Secure-1PSIDTS"}}
-
     print("Initializing Gemini Client...")
+    # Load only essential auth cookies to avoid HTTP 401 during cookie rotation
     client = GeminiClient(
         secure_1psid=psid,
         secure_1psidts=psidts or "",
     )
-    if extra:
-        client.cookies = extra
     
     try:
         # Initialize

@@ -46,7 +46,7 @@ class TestServer(unittest.IsolatedAsyncioTestCase):
         server.state.original_cookies = self._orig_cookies
         server.state.cookies_updated_at = self._orig_updated_at
 
-    async def test_extra_cookies_are_loaded_into_client_on_startup(self):
+    async def test_only_essential_auth_cookies_are_loaded_on_startup(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             cookie_path = Path(tmpdir) / "cookies.json"
             cookie_path.write_text(
@@ -56,8 +56,8 @@ class TestServer(unittest.IsolatedAsyncioTestCase):
                         "cookies": {
                             "__Secure-1PSID": "psid-val",
                             "__Secure-1PSIDTS": "psidts-val",
-                            "NID": "nid-val",
-                            "AEC": "aec-val",
+                            "NID": "stale-nid-val",
+                            "__Secure-1PSIDCC": "stale-cc-val",
                         },
                     }
                 ),
@@ -76,8 +76,8 @@ class TestServer(unittest.IsolatedAsyncioTestCase):
                     }
                     self.assertEqual(jar_map.get("__Secure-1PSID"), "psid-val")
                     self.assertEqual(jar_map.get("__Secure-1PSIDTS"), "psidts-val")
-                    self.assertEqual(jar_map.get("NID"), "nid-val")
-                    self.assertEqual(jar_map.get("AEC"), "aec-val")
+                    self.assertNotIn("NID", jar_map)
+                    self.assertNotIn("__Secure-1PSIDCC", jar_map)
                     self.assertNotIn("cookies", server.state.client.kwargs)
 
                     status_resp = await server.get_status()

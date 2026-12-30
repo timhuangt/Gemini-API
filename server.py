@@ -127,19 +127,17 @@ async def lifespan(app: FastAPI):
         state.client = None
         # We don't crash, but endpoints will report degraded state
     else:
-        extra = {k: v for k, v in cookies.items() if k not in {"__Secure-1PSID", "__Secure-1PSIDTS"}}
         state.original_cookies = cookies
         gemini_proxy = os.getenv("GEMINI_PROXY")
         if gemini_proxy:
             logger.info(f"Using proxy configuration from env: {gemini_proxy}")
             
+        # Load only __Secure-1PSID and __Secure-1PSIDTS to avoid HTTP 401 during cookie rotation
         client = GeminiClient(
             secure_1psid=psid,
             secure_1psidts=psidts or "",
             proxy=gemini_proxy or None,
         )
-        if extra:
-            client.cookies = extra
 
         try:
             logger.info("Initializing connection with Google Gemini...")
