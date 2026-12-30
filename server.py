@@ -5,6 +5,7 @@ Provides REST endpoints that return generated images as Base64 Data URIs.
 Includes CORS support to allow seamless integrations from browsers or external extensions.
 """
 
+import asyncio
 import base64
 import json
 import mimetypes
@@ -142,10 +143,24 @@ async def lifespan(app: FastAPI):
 
         try:
             logger.info("Initializing connection with Google Gemini...")
-            # auto_refresh=True keeps __Secure-1PSIDTS rotated in the background
-            await client.init(timeout=45, auto_close=False, auto_refresh=True)
+            verbose_mode = os.getenv("GEMINI_VERBOSE", "").lower() in {"1", "true", "yes"}
+            # auto_refresh=True keeps __Secure-1PSIDTS rotated in the background.
+            # Guard startup with wait_for so a stalled upstream connection never blocks server boot indefinitely.
+            await asyncio.wait_for(
+                client.init(
+                    timeout=45,
+                    auto_close=False,
+                    auto_refresh=True,
+                    verbose=verbose_mode,
+                ),
+                timeout=60,
+            )
             state.client = client
             logger.success("Gemini client successfully initialized and authenticated.")
+        except asyncio.TimeoutError:
+            state.client = None
+            await client.close()
+            logger.error("Timed out after 60s while initializing Gemini Client.")
         except Exception as e:
             state.client = None
             logger.error(f"Failed to authenticate/initialize Gemini Client: {e}")

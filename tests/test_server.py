@@ -1,3 +1,4 @@
+import asyncio
 import json
 import sys
 import tempfile
@@ -6,6 +7,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
+from curl_cffi.requests import Cookies
 from fastapi import HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -13,6 +15,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "src"))
 
+from gemini_webapi.exceptions import APIError  # noqa: E402
 import server  # noqa: E402
 
 
@@ -173,6 +176,34 @@ class TestServer(unittest.IsolatedAsyncioTestCase):
         kwargs = cors_mw[0].kwargs
         if "*" in kwargs.get("allow_origins", []):
             self.assertFalse(kwargs.get("allow_credentials", False))
+
+    async def test_client_init_does_not_deadlock_when_init_rpc_returns_non_200(self):
+        """Regression test: _init_rpc failing with non-200 used to call close() and
+        trigger @running retry -> re-entrant init() -> permanent self-deadlock on _lock."""
+        fake_session = SimpleNamespace(
+            cookies=Cookies(),
+            timeout=30,
+            post=AsyncMock(return_value=SimpleNamespace(status_code=403, text="Forbidden")),
+            close=AsyncMock(),
+        )
+        client = server.GeminiClient(secure_1psid="psid-val", secure_1psidts="psidts-val")
+
+        with (
+            patch(
+                "gemini_webapi.client.get_access_token",
+                new_callable=AsyncMock,
+                return_value=("tok", "bl", "sid", "en", "pid", fake_session),
+            ),
+            patch("gemini_webapi.client.save_cookies"),
+        ):
+            with self.assertRaises(APIError):
+                await asyncio.wait_for(
+                    client.init(timeout=5, auto_close=False, auto_refresh=False),
+                    timeout=3,
+                )
+            self.assertFalse(client._running)
+            self.assertFalse(client._initializing)
+            self.assertFalse(client._lock.locked())
 
 
 if __name__ == "__main__":

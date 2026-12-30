@@ -112,6 +112,7 @@ class GeminiClient(ChatMixin, GemMixin, ResearchMixin):
         "watchdog_timeout",
         "verbose",
         "_running",
+        "_initializing",
         "_cookies",
         "_reqid",
         "_model_registry",
@@ -147,6 +148,7 @@ class GeminiClient(ChatMixin, GemMixin, ResearchMixin):
         self.watchdog_timeout: float = 120  # seconds before declaring a zombie stream
         self.verbose: bool = False
         self._running: bool = False
+        self._initializing: bool = False
         self._cookies = Cookies()
         self._reqid: int = random.randint(10000, 99999)
         self._model_registry: dict[str, AvailableModel] = {}
@@ -221,6 +223,7 @@ class GeminiClient(ChatMixin, GemMixin, ResearchMixin):
             if self._running:
                 return
 
+            self._initializing = True
             try:
                 self.verbose = verbose
                 self.watchdog_timeout = watchdog_timeout
@@ -271,6 +274,8 @@ class GeminiClient(ChatMixin, GemMixin, ResearchMixin):
             except Exception:
                 await self.close()
                 raise
+            finally:
+                self._initializing = False
 
     async def close(self, delay: float = 0) -> None:
         """

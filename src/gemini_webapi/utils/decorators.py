@@ -29,7 +29,7 @@ def running(retry: int = 0) -> Callable:
                     current_retry = retry
 
                 try:
-                    if not client._running:
+                    if not client._running and not getattr(client, "_initializing", False):
                         await client.init(
                             timeout=client.timeout,
                             auto_close=client.auto_close,
@@ -48,7 +48,7 @@ def running(retry: int = 0) -> Callable:
                     async for item in func(client, *args, **kwargs):
                         yield item
                 except APIError:
-                    if current_retry > 0:
+                    if current_retry > 0 and not getattr(client, "_initializing", False):
                         delay = (retry - current_retry + 1) * DELAY_FACTOR
                         await asyncio.sleep(delay)
                         async for item in wrapper(
@@ -67,7 +67,7 @@ def running(retry: int = 0) -> Callable:
                     current_retry = retry
 
                 try:
-                    if not client._running:
+                    if not client._running and not getattr(client, "_initializing", False):
                         await client.init(
                             timeout=client.timeout,
                             auto_close=client.auto_close,
@@ -85,7 +85,7 @@ def running(retry: int = 0) -> Callable:
 
                     return await func(client, *args, **kwargs)
                 except APIError:
-                    if current_retry > 0:
+                    if current_retry > 0 and not getattr(client, "_initializing", False):
                         delay = (retry - current_retry + 1) * DELAY_FACTOR
                         await asyncio.sleep(delay)
 
