@@ -127,6 +127,7 @@ class GeminiClient(ChatMixin, GemMixin, ResearchMixin):
         secure_1psid: str | None = None,
         secure_1psidts: str | None = None,
         proxy: str | None = None,
+        secure_osid: str | None = None,
         **kwargs,
     ):
         super().__init__()
@@ -161,6 +162,10 @@ class GeminiClient(ChatMixin, GemMixin, ResearchMixin):
                 self._cookies.set(
                     "__Secure-1PSIDTS", secure_1psidts, domain=".google.com"
                 )
+        if secure_osid:
+            self._cookies.set(
+                "__Secure-OSID", secure_osid, domain="gemini.google.com"
+            )
 
     @property
     def cookies(self) -> Cookies:
@@ -180,7 +185,8 @@ class GeminiClient(ChatMixin, GemMixin, ResearchMixin):
             self._cookies.update(value)
         elif isinstance(value, dict):
             for k, v in value.items():
-                self._cookies.set(k, v, domain=".google.com")
+                domain = "gemini.google.com" if k == "__Secure-OSID" else ".google.com"
+                self._cookies.set(k, v, domain=domain)
 
         if self.client:
             self.client.cookies.update(self._cookies)

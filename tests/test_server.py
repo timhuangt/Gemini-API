@@ -56,6 +56,7 @@ class TestServer(unittest.IsolatedAsyncioTestCase):
                         "cookies": {
                             "__Secure-1PSID": "psid-val",
                             "__Secure-1PSIDTS": "psidts-val",
+                            "__Secure-OSID": "osid-val",
                             "NID": "stale-nid-val",
                             "__Secure-1PSIDCC": "stale-cc-val",
                         },
@@ -72,10 +73,11 @@ class TestServer(unittest.IsolatedAsyncioTestCase):
                 async with server.lifespan(server.app):
                     self.assertIsNotNone(server.state.client)
                     jar_map = {
-                        c.name: c.value for c in server.state.client.cookies.jar
+                        c.name: (c.value, c.domain) for c in server.state.client.cookies.jar
                     }
-                    self.assertEqual(jar_map.get("__Secure-1PSID"), "psid-val")
-                    self.assertEqual(jar_map.get("__Secure-1PSIDTS"), "psidts-val")
+                    self.assertEqual(jar_map.get("__Secure-1PSID"), ("psid-val", ".google.com"))
+                    self.assertEqual(jar_map.get("__Secure-1PSIDTS"), ("psidts-val", ".google.com"))
+                    self.assertEqual(jar_map.get("__Secure-OSID"), ("osid-val", "gemini.google.com"))
                     self.assertNotIn("NID", jar_map)
                     self.assertNotIn("__Secure-1PSIDCC", jar_map)
                     self.assertNotIn("cookies", server.state.client.kwargs)

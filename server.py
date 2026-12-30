@@ -121,6 +121,7 @@ async def lifespan(app: FastAPI):
     cookies = load_cookies()
     psid = cookies.get("__Secure-1PSID")
     psidts = cookies.get("__Secure-1PSIDTS")
+    osid = cookies.get("__Secure-OSID")
     
     if not psid:
         logger.critical("Cannot initialize GeminiClient: __Secure-1PSID is missing in cookies.json.")
@@ -132,10 +133,11 @@ async def lifespan(app: FastAPI):
         if gemini_proxy:
             logger.info(f"Using proxy configuration from env: {gemini_proxy}")
             
-        # Load only __Secure-1PSID and __Secure-1PSIDTS to avoid HTTP 401 during cookie rotation
+        # Load only essential auth cookies (__Secure-1PSID, __Secure-1PSIDTS, __Secure-OSID)
         client = GeminiClient(
             secure_1psid=psid,
             secure_1psidts=psidts or "",
+            secure_osid=osid or None,
             proxy=gemini_proxy or None,
         )
 

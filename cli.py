@@ -154,6 +154,7 @@ def _build_client(args):
 
     psid = json_cookies.get("__Secure-1PSID") or os.getenv("GEMINI_SECURE_1PSID")
     psidts = json_cookies.get("__Secure-1PSIDTS") or os.getenv("GEMINI_SECURE_1PSIDTS")
+    osid = json_cookies.get("__Secure-OSID") or os.getenv("GEMINI_SECURE_OSID")
 
     if not psid:
         raise SystemExit(
@@ -162,10 +163,11 @@ def _build_client(args):
     if not psidts:
         logger.warning("__Secure-1PSIDTS not found.")
 
-    # Load only __Secure-1PSID and __Secure-1PSIDTS to avoid HTTP 401 during cookie rotation
+    # Load only essential auth cookies (__Secure-1PSID, __Secure-1PSIDTS, __Secure-OSID)
     client = GeminiClient(
         secure_1psid=psid,
         secure_1psidts=psidts or "",
+        secure_osid=osid or None,
         proxy=args.proxy,
         account_index=args.account_index,
         verify=not args.skip_verify,

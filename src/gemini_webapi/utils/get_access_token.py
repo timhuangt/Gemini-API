@@ -122,7 +122,12 @@ async def get_access_token(
                 else:
                     for name, value in base_cookies.items():
                         if value:
-                            jar.set(name, value, domain=".google.com", path="/")
+                            domain = (
+                                "gemini.google.com"
+                                if name == "__Secure-OSID"
+                                else ".google.com"
+                            )
+                            jar.set(name, value, domain=domain, path="/")
 
                 try:
                     cookies_data = json.loads(content)
@@ -229,8 +234,12 @@ async def get_access_token(
                         jar = Cookies()
                         for cookie in cookie_list:
                             name = cookie["name"]
-                            # Load only __Secure-1PSID and __Secure-1PSIDTS to prevent HTTP 401 errors when rotating cookies.
-                            if name not in ["__Secure-1PSID", "__Secure-1PSIDTS"]:
+                            # Load only essential auth cookies to prevent HTTP 401 errors when rotating cookies.
+                            if name not in [
+                                "__Secure-1PSID",
+                                "__Secure-1PSIDTS",
+                                "__Secure-OSID",
+                            ]:
                                 continue
 
                             jar.set(
